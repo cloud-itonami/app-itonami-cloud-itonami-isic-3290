@@ -1,0 +1,116 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isic-3290
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.writinginstrumentplantoperations.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isic-3290")
+  (:iri-base "https://itonami.cloud/ns/writing-instrument-plant-operations#")
+
+  (class :writing-instrument-plant-operations/ProductionBatch
+    (:extends [:kotoba/Resource])
+    (:implements [:writing-instrument-plant-operations/DomainGovernedArtifact])
+    (:primary-key :writing-instrument-plant-operations/batchId)
+    (:required [:writing-instrument-plant-operations/batchId :writing-instrument-plant-operations/productType :writing-instrument-plant-operations/materialsSafetyPassPercent :writing-instrument-plant-operations/unitWeightGrams :writing-instrument-plant-operations/defectRatePercent :writing-instrument-plant-operations/batchStatus :writing-instrument-plant-operations/entryId])
+    (:invariant "The advisor must never directly mutate plant state; all actions are proposed to the Governor for approval.")
+    (:meaning "Autonomous LLM advisor that coordinates back-office writing-instrument plant operations decisions."))
+
+  (class :writing-instrument-plant-operations/PlantEquipment
+    (:extends [:kotoba/Resource])
+    (:implements [:writing-instrument-plant-operations/DomainGovernedArtifact])
+    (:primary-key :writing-instrument-plant-operations/equipmentId)
+    (:required [:writing-instrument-plant-operations/equipmentId :writing-instrument-plant-operations/equipmentName :writing-instrument-plant-operations/equipmentCategory :writing-instrument-plant-operations/lastMaintenanceDate :writing-instrument-plant-operations/operationalStatus :writing-instrument-plant-operations/uptimePercent :writing-instrument-plant-operations/batchId])
+    (:invariant "Every action executed by the Governor must produce a corresponding AuditLedgerEntry before state mutation.")
+    (:meaning "Independent governance actor (langgraph-clj StateGraph) that validates, approves, and executes plant operations actions."))
+
+  (class :writing-instrument-plant-operations/MaintenanceSchedule
+    (:extends [:kotoba/Resource])
+    (:implements [:writing-instrument-plant-operations/DomainGovernedArtifact])
+    (:primary-key :writing-instrument-plant-operations/scheduleId)
+    (:required [:writing-instrument-plant-operations/scheduleId :writing-instrument-plant-operations/scheduledDate :writing-instrument-plant-operations/maintenanceType :writing-instrument-plant-operations/estimatedDurationHours :writing-instrument-plant-operations/completionStatus :writing-instrument-plant-operations/equipmentId])
+    (:invariant "Entries are never modified or deleted once written; verification status is set at write time.")
+    (:meaning "Immutable, append-only ledger recording all governance decisions and state transitions for traceability."))
+
+  (class :writing-instrument-plant-operations/SafetyConcernFlag
+    (:extends [:kotoba/Resource])
+    (:implements [:writing-instrument-plant-operations/DomainGovernedArtifact])
+    (:primary-key :writing-instrument-plant-operations/flagId)
+    (:required [:writing-instrument-plant-operations/flagId :writing-instrument-plant-operations/concernCategory :writing-instrument-plant-operations/severityLevel :writing-instrument-plant-operations/description :writing-instrument-plant-operations/resolved :writing-instrument-plant-operations/flaggedAt :writing-instrument-plant-operations/batchId])
+    (:invariant "A ProductionBatch cannot transition to 'completed' status unless materialsSafetyPassPercent >= 95.0.")
+    (:meaning "Invariant gate ensuring materials safety pass percent meets minimum threshold before batch completion."))
+
+  (class :writing-instrument-plant-operations/ShipmentOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:writing-instrument-plant-operations/DomainGovernedArtifact])
+    (:primary-key :writing-instrument-plant-operations/shipmentId)
+    (:required [:writing-instrument-plant-operations/shipmentId :writing-instrument-plant-operations/destinationRegion :writing-instrument-plant-operations/quantityUnits :writing-instrument-plant-operations/shippingStatus :writing-instrument-plant-operations/dispatchedAt :writing-instrument-plant-operations/batchId])
+    (:invariant "A MaintenanceSchedule with status 'in-progress' must not overlap with any active ProductionBatch on the same PlantEquipment.")
+    (:meaning "Temporal constraint ensuring maintenance does not overlap with active production batches."))
+
+  (class :writing-instrument-plant-operations/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:writing-instrument-plant-operations/DomainGovernedArtifact])
+    (:primary-key :writing-instrument-plant-operations/entryId)
+    (:required [:writing-instrument-plant-operations/entryId :writing-instrument-plant-operations/actionSource :writing-instrument-plant-operations/eventDescription :writing-instrument-plant-operations/ledgerTimestamp :writing-instrument-plant-operations/verified])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "An append-only record in the plant operations audit ledger capturing governance decisions and state transitions."))
+
+  (relation :writing-instrument-plant-operations/batchUsesEquipment
+    (:from :writing-instrument-plant-operations/ProductionBatch)
+    (:to :writing-instrument-plant-operations/PlantEquipment)
+    (:foreign-key :writing-instrument-plant-operations/batchId))
+
+  (relation :writing-instrument-plant-operations/equipmentHasMaintenance
+    (:from :writing-instrument-plant-operations/PlantEquipment)
+    (:to :writing-instrument-plant-operations/MaintenanceSchedule)
+    (:foreign-key :writing-instrument-plant-operations/equipmentId))
+
+  (relation :writing-instrument-plant-operations/batchTriggersSafetyFlag
+    (:from :writing-instrument-plant-operations/ProductionBatch)
+    (:to :writing-instrument-plant-operations/SafetyConcernFlag)
+    (:foreign-key :writing-instrument-plant-operations/batchId))
+
+  (relation :writing-instrument-plant-operations/batchFulfillsShipment
+    (:from :writing-instrument-plant-operations/ProductionBatch)
+    (:to :writing-instrument-plant-operations/ShipmentOrder)
+    (:foreign-key :writing-instrument-plant-operations/batchId))
+
+  (relation :writing-instrument-plant-operations/auditLedgerRecordsAction
+    (:from :writing-instrument-plant-operations/AuditLedgerEntry)
+    (:to :writing-instrument-plant-operations/ProductionBatch)
+    (:foreign-key :writing-instrument-plant-operations/entryId))
+
+  (action :writing-instrument-plant-operations/log-production-batch
+    (:target :writing-instrument-plant-operations/ProductionBatch)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Record a new production batch with product type, materials safety pass percent, weight, and defect rate."))
+
+  (action :writing-instrument-plant-operations/schedule-equipment-maintenance
+    (:target :writing-instrument-plant-operations/MaintenanceSchedule)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create or update a maintenance schedule entry for a piece of plant equipment."))
+
+  (action :writing-instrument-plant-operations/flag-safety-concern
+    (:target :writing-instrument-plant-operations/SafetyConcernFlag)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Raise a new safety concern flag with category, severity, and description."))
+
+  (action :writing-instrument-plant-operations/dispatch-shipment-order
+    (:target :writing-instrument-plant-operations/ShipmentOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Mark a shipment order as dispatched and record the dispatch timestamp."))
+
+  (action :writing-instrument-plant-operations/append-audit-ledger-entry
+    (:target :writing-instrument-plant-operations/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Append a new immutable entry to the plant operations audit ledger."))
+
+)
